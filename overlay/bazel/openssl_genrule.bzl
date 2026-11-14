@@ -28,6 +28,15 @@ def _is_app_output(path):
     """Generated files under apps/ belong to the openssl binary, not libcrypto."""
     return path.startswith("apps/")
 
+def _configdata_env(ctx):
+    """//:configdata's files, and the env that puts its configdata.pm on @INC.
+
+    PERL5LIB because the perl_binary launcher forwards only script arguments, not -I.
+    """
+    files = ctx.files._configdata
+    pm = [f for f in files if f.basename == "configdata.pm"][0]
+    return files, {"PERL5LIB": pm.dirname}
+
 def _run_redirected(ctx, tool, out, args_list, inputs = [], mnemonic = "OpenSSLGenerate"):
     """Run an exec-configured tool via redirect_stdout, capturing its stdout into `out`."""
     args = ctx.actions.args()
@@ -35,13 +44,16 @@ def _run_redirected(ctx, tool, out, args_list, inputs = [], mnemonic = "OpenSSLG
     args.add(out)
     args.add("--")
     args.add_all(args_list)
+    configdata, configdata_env = _configdata_env(ctx)
+    env = dict(HERMETIC_ENV)
+    env.update(configdata_env)
     ctx.actions.run(
         executable = ctx.executable._redirect_stdout,
         arguments = [args],
-        inputs = inputs,
+        inputs = inputs + configdata,
         outputs = [out],
         tools = [tool[DefaultInfo].files_to_run],
-        env = HERMETIC_ENV,
+        env = env,
         mnemonic = mnemonic,
         progress_message = "Generating %s" % out.short_path,
         toolchain = None,
@@ -69,11 +81,13 @@ def _run_dofile(ctx):
         args.add("--in=" + template_file.path)
         args.add("--out=" + out_file.path)
 
+    configdata, configdata_env = _configdata_env(ctx)
     ctx.actions.run(
         executable = ctx.executable._batch_dofile,
         arguments = [args],
-        inputs = inputs,
+        inputs = inputs + configdata,
         outputs = crypto_outs + app_outs,
+        env = configdata_env,
         mnemonic = "OpenSSLDofile",
         progress_message = "Generating %d template files" % (len(crypto_outs) + len(app_outs)),
         toolchain = None,
@@ -142,7 +156,8 @@ _openssl_gen = rule(
     doc = """Generates OpenSSL headers or sources at build time.
 
 All tools are exec-configured attributes (perl_binary targets), not toolchains,
-so actions pass toolchain = None for --incompatible_auto_exec_groups.
+so actions pass toolchain = None for --incompatible_auto_exec_groups. They load
+//:configdata (target-configured; see its comment) from PERL5LIB.
 
 In "hdrs" mode: renders the header templates and header-producing scripts,
 crypto/buildinf.h, and apps/progs.h. In "srcs" mode: the source templates and
@@ -166,6 +181,10 @@ into OutputGroupInfo("app"); everything else into DefaultInfo.""",
         "script_inputs": attr.label_list(
             allow_files = True,
             doc = "The generator scripts and every source file they read ($(SRCDIR)/ arguments, declared deps).",
+        ),
+        "_configdata": attr.label(
+            allow_files = True,
+            default = Label("//:configdata"),
         ),
         "_run_generator": attr.label(
             cfg = "exec",

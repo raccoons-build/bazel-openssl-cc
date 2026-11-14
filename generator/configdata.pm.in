@@ -20,8 +20,9 @@ our @ISA = qw(Exporter);
 our @EXPORT = qw(%config %target %withargs %unified_info %disabled @disablables);
 our @EXPORT_OK = qw(@disablables %unified_info %disabled);
 
-# This file lives at <repo_root>/configdata/<config>/configdata.pm.
-# Resolve the repo root so paths work inside Bazel runfiles.
+# This file lives at <repo_root>/configdata/<config>/configdata.pm. The
+# overlay loads it from the source tree, so everything read relative to the
+# repo root must be an input of the actions that load it (see //:configdata).
 my $_repo_root = dirname(dirname(dirname(__FILE__)));
 
 # Read version from VERSION.dat (relative to source root)

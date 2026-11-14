@@ -560,8 +560,8 @@ def generate_configdata_stubs(
     """Generate per-platform configdata stubs.
 
     Writes one configdata.pm per config_name into
-    output_dir/configdata/<config_name>/configdata.pm, so that perl_library
-    can set includes to find it as 'configdata'.
+    output_dir/configdata/<config_name>/configdata.pm, so that the directory
+    of the selected stub can go on @INC as 'configdata'.
     """
     configdata_base = output_dir / "configdata"
     configdata_base.mkdir(parents=True, exist_ok=True)

@@ -257,9 +257,17 @@ perl_library(
     includes = ["util/perl"],
 )
 
-perl_library(
+# Not a perl_library dep of the Perl generators: they are built for the
+# execution platform, where this select() would pick the build machine's
+# configdata. _openssl_gen hands it to them as a target-configured input.
+# configdata.pm takes sourcedir from its own location, so every file the
+# generators read through $config{sourcedir} must be listed here.
+filegroup(
     name = "configdata",
-    srcs = select({
+    srcs = ["VERSION.dat"] + glob([
+        "apps/*.c",
+        "providers/common/der/*.asn1",
+    ]) + select({
         "//configs:android_arm64": ["configdata/android_arm64/configdata.pm"],
         "//configs:android_x86_64": ["configdata/android_x86_64/configdata.pm"],
         "//configs:darwin_arm64": ["configdata/darwin_arm64/configdata.pm"],
@@ -277,31 +285,11 @@ perl_library(
         "//configs:windows_x64": ["configdata/windows_x64/configdata.pm"],
         "//conditions:default": ["configdata/no_asm/configdata.pm"],
     }),
-    data = ["VERSION.dat"],
-    includes = select({
-        "//configs:android_arm64": ["configdata/android_arm64"],
-        "//configs:android_x86_64": ["configdata/android_x86_64"],
-        "//configs:darwin_arm64": ["configdata/darwin_arm64"],
-        "//configs:darwin_x86_64": ["configdata/darwin_x86_64"],
-        "//configs:freebsd_aarch64": ["configdata/freebsd_aarch64"],
-        "//configs:freebsd_x86_64": ["configdata/freebsd_x86_64"],
-        "//configs:ios_arm64": ["configdata/ios_arm64"],
-        "//configs:linux_aarch64": ["configdata/linux_aarch64"],
-        "//configs:linux_arm": ["configdata/linux_arm"],
-        "//configs:linux_ppc64le": ["configdata/linux_ppc64le"],
-        "//configs:linux_riscv64": ["configdata/linux_riscv64"],
-        "//configs:linux_s390x": ["configdata/linux_s390x"],
-        "//configs:linux_x86_64": ["configdata/linux_x86_64"],
-        "//configs:windows_arm64": ["configdata/windows_arm64"],
-        "//configs:windows_x64": ["configdata/windows_x64"],
-        "//conditions:default": ["configdata/no_asm"],
-    }),
 )
 
 perl_library(
     name = "der_codegen",
     srcs = ["providers/common/der/oids_to_c.pm"],
-    data = glob(["providers/common/der/*.asn1"]),
     includes = ["providers/common/der"],
 )
 
@@ -309,7 +297,6 @@ perl_library(
     name = "openssl_platform",
     srcs = ["Configurations/platform.pm"] + glob(["Configurations/platform/*.pm"]),
     includes = ["Configurations"],
-    deps = [":configdata"],
 )
 
 perl_library(
@@ -327,13 +314,9 @@ perl_library(
 perl_binary(
     name = "progs_gen",
     srcs = ["apps/progs.pl"],
-    data = glob(["apps/*.c"]),
     main = "apps/progs.pl",
     perlopt = ["-Mconfigdata"],
-    deps = [
-        ":configdata",
-        ":perl_utils",
-    ],
+    deps = [":perl_utils"],
 )
 
 perl_binary(
