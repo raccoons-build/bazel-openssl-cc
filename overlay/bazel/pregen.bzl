@@ -30,7 +30,7 @@ def _pregen_files_impl(ctx):
     crypto_outs = []
     app_outs = []
 
-    # Files under apps/ (progs.*, and on 4.1+ apps/include/configuration.h,
+    # Files under apps/ (progs.*, and on 4.1+ apps/include/app_conf.h,
     # which varies by platform) belong to the openssl binary.
     for srcs, prefix in [
         (ctx.files.common_srcs, ctx.attr.common_prefix),
