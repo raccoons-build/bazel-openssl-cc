@@ -1,8 +1,10 @@
 # Build, test and publish one or more OpenSSL versions to the Bazel Central
-# Registry. See README.md, "Releasing".
+# Registry. See CONTRIBUTING.md, "Releasing".
 #
 # Start it manually with the releases to cut, comma separated (4.0.1.bcr.3, or
-# 4.0.1 for the next revision), or by pushing such a tag. Every version gets
+# 4.0.1 for the next revision), and/or with bcr_versions checked to cut the
+# next revision of every OpenSSL version the registry already has; a manual
+# run with neither fails. Pushing a release tag starts it too. Every version gets
 # its own tag and GitHub release; the registry gets one pull request with one
 # commit covering all of them. Nothing is published and no tag is created
 # unless every build and test job of every version passes: re-run the failed
@@ -21,9 +23,16 @@ name: Release
       release:
         description: >-
           Releases to cut, comma separated: 4.0.1.bcr.3, or 4.0.1 for the next revision.
-          Leave empty when running on a release tag.
+          Required unless the box below is checked.
         required: false
         type: string
+      bcr_versions:
+        description: >-
+          Cut the next revision of every OpenSSL version already in the Bazel Central
+          Registry, in addition to the releases listed above.
+        required: false
+        type: boolean
+        default: false
       dry_run:
         description: Build and test only; do not tag, release or open the registry PR.
         required: false
@@ -71,6 +80,7 @@ jobs:
         id: releases
         env:
           RELEASE: ${{ inputs.release }}
+          BCR_VERSIONS: ${{ inputs.bcr_versions && 'true' || '' }}
           DRY_RUN: ${{ inputs.dry_run && 'true' || '' }}
           OPENSSL_REF: ${{ inputs.openssl_ref }}
         run: |
@@ -80,21 +90,43 @@ jobs:
             exit 1
           fi
           entries=()
-          if [[ -z "$RELEASE" ]]; then
-            # Push of a tag, or a manual run on an existing tag.
-            if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
-              echo "::error::Give the releases to cut (e.g. 4.0.1.bcr.3 or 3.5.4,4.0.1), or run this workflow on a release tag."
+          IFS=',' read -ra raw <<< "$RELEASE"
+          for entry in "${raw[@]}"; do
+            entry="${entry//[[:space:]]/}"
+            [[ -n "$entry" ]] && entries+=("$entry")
+          done
+          # Every release that already exists: the tags of this repository
+          # and, with bcr_versions, the module versions in the registry. The
+          # two differ (a tag whose registry pull request never merged), and
+          # a new revision has to be unused in both.
+          known=$(git tag -l '*.bcr.*')
+          if [[ -n "$BCR_VERSIONS" ]]; then
+            curl -fsSL --retry 3 \
+              "https://raw.githubusercontent.com/${BCR_UPSTREAM}/main/modules/openssl/metadata.json" \
+              > /tmp/bcr-metadata.json
+            # A version published without a revision counts as revision 0.
+            bcr=$(jq -r '.versions[] | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+(\\.bcr\\.[0-9]+)?$"))
+              | if test("\\.bcr\\.") then . else . + ".bcr.0" end' /tmp/bcr-metadata.json)
+            if [[ -z "$bcr" ]]; then
+              echo "::error::Found no openssl versions on main of ${BCR_UPSTREAM}."
               exit 1
             fi
-            entries=("$GITHUB_REF_NAME")
-          else
-            IFS=',' read -ra raw <<< "$RELEASE"
-            for entry in "${raw[@]}"; do
-              entry="${entry//[[:space:]]/}"
-              [[ -n "$entry" ]] && entries+=("$entry")
+            known+=$'\n'"$bcr"
+            # One release per OpenSSL version in the registry; a version
+            # listed in `release` keeps the revision asked for there.
+            for version in $(sed -E 's/\.bcr\.[0-9]+$//' <<< "$bcr" | sort -uV); do
+              listed=
+              for entry in "${entries[@]}"; do
+                [[ "$entry" == "$version" || "$entry" == "$version".bcr.* ]] && listed=1
+              done
+              [[ -z "$listed" ]] && entries+=("$version")
             done
-            if (( ${#entries[@]} == 0 )); then
-              echo "::error::No release given."
+          fi
+          if (( ${#entries[@]} == 0 )); then
+            if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+              entries=("$GITHUB_REF_NAME")
+            else
+              echo "::error::Give the releases to cut (e.g. 4.0.1.bcr.3 or 3.5.4,4.0.1), or check bcr_versions to cut the next revision of every version in the registry."
               exit 1
             fi
           fi
@@ -106,7 +138,7 @@ jobs:
           for entry in "${entries[@]}"; do
             if [[ "$entry" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               # Just an OpenSSL version: next unused revision for it.
-              last=$(git tag -l "$entry.bcr.*" | sed -E 's/.*\.bcr\.([0-9]+)$/\1/' | grep -E '^[0-9]+$' | sort -n | tail -1 || true)
+              last=$(grep -E "^${entry//./\\.}\.bcr\.[0-9]+$" <<< "$known" | sed -E 's/.*\.//' | sort -n | tail -1 || true)
               tag="$entry.bcr.$(( ${last:--1} + 1 ))"
             else
               tag="$entry"
