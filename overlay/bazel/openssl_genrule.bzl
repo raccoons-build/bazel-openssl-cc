@@ -148,7 +148,7 @@ In "hdrs" mode: renders the header templates and header-producing scripts,
 crypto/buildinf.h, and apps/progs.h. In "srcs" mode: the source templates and
 scripts for the current configuration, and apps/progs.c.
 
-Outputs under apps/ (progs.*, and on 4.1+ apps/include/configuration.h) go
+Outputs under apps/ (progs.*, and on 4.1+ apps/include/app_conf.h) go
 into OutputGroupInfo("app"); everything else into DefaultInfo.""",
     attrs = {
         "mode": attr.string(

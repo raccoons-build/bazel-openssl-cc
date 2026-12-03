@@ -378,7 +378,8 @@ filegroup(
 
 # Every perlasm output any supported platform uses, each with a perl_binary
 # built for the execution platform. The scripts locate their helpers relative
-# to their own path, so those helpers ride along as data.
+# to their own path, so those helpers ride along as data: the ones below for
+# every script, plus whatever build.info declares for each output.
 _PERLASM = {
     out: entry
     for perlasm in [
