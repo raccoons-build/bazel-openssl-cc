@@ -25,15 +25,18 @@ cc_binary(
 
 # Runs OpenSSL's stdout generator scripts (util/mkerr.pl, crypto/objects/
 # objects.pl, ...) with a pinned clock; the script is passed as an argument.
-# perl_utils is for the scripts using OpenSSL::copyright; mkerr.pl's
-# configdata comes from _openssl_gen.
+# configdata is for mkerr.pl, perl_utils for the scripts using
+# OpenSSL::copyright.
 perl_binary(
     name = "run_generator",
     srcs = ["run_generator.pl"],
     main = "run_generator.pl",
     tags = ["manual"],
     visibility = ["//:__pkg__"],
-    deps = ["//:perl_utils"],
+    deps = [
+        "//:configdata",
+        "//:perl_utils",
+    ],
 )
 
 perl_binary(
@@ -44,6 +47,7 @@ perl_binary(
     perlopt = ["-Mconfigdata"],
     visibility = ["//:__pkg__"],
     deps = [
+        "//:configdata",
         "//:der_codegen",
         "//:external_perl",
         "//:openssl_platform",

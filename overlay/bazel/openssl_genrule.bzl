@@ -29,31 +29,23 @@ def _is_app_output(path):
     return path.startswith("apps/")
 
 def _configdata_env(ctx):
-    """//:configdata's files, and the env that puts its configdata.pm on @INC.
+    """Action env selecting the target platform's stub in //:configdata."""
+    return {"OPENSSL_CONFIGDATA_PLATFORM": ctx.attr.configdata_platform}
 
-    PERL5LIB because the perl_binary launcher forwards only script arguments, not -I.
-    """
-    files = ctx.files._configdata
-    pm = [f for f in files if f.basename == "configdata.pm"][0]
-    return files, {"PERL5LIB": pm.dirname}
-
-def _run_redirected(ctx, tool, out, args_list, inputs = [], mnemonic = "OpenSSLGenerate"):
+def _run_redirected(ctx, tool, out, args_list, inputs = [], env = {}, mnemonic = "OpenSSLGenerate"):
     """Run an exec-configured tool via redirect_stdout, capturing its stdout into `out`."""
     args = ctx.actions.args()
     args.add(tool[DefaultInfo].files_to_run.executable)
     args.add(out)
     args.add("--")
     args.add_all(args_list)
-    configdata, configdata_env = _configdata_env(ctx)
-    env = dict(HERMETIC_ENV)
-    env.update(configdata_env)
     ctx.actions.run(
         executable = ctx.executable._redirect_stdout,
         arguments = [args],
-        inputs = inputs + configdata,
+        inputs = inputs,
         outputs = [out],
         tools = [tool[DefaultInfo].files_to_run],
-        env = env,
+        env = HERMETIC_ENV | env,
         mnemonic = mnemonic,
         progress_message = "Generating %s" % out.short_path,
         toolchain = None,
@@ -81,13 +73,12 @@ def _run_dofile(ctx):
         args.add("--in=" + template_file.path)
         args.add("--out=" + out_file.path)
 
-    configdata, configdata_env = _configdata_env(ctx)
     ctx.actions.run(
         executable = ctx.executable._batch_dofile,
         arguments = [args],
-        inputs = inputs + configdata,
+        inputs = inputs,
         outputs = crypto_outs + app_outs,
-        env = configdata_env,
+        env = _configdata_env(ctx),
         mnemonic = "OpenSSLDofile",
         progress_message = "Generating %d template files" % (len(crypto_outs) + len(app_outs)),
         toolchain = None,
@@ -126,7 +117,7 @@ def _run_stdout_scripts(ctx):
             f = source_files.get(dep) or declared.get(dep)
             if f != None and f not in inputs:
                 inputs.append(f)
-        _run_redirected(ctx, ctx.attr._run_generator, declared[out_path], argv, inputs, "OpenSSLScriptGen")
+        _run_redirected(ctx, ctx.attr._run_generator, declared[out_path], argv, inputs, env = _configdata_env(ctx), mnemonic = "OpenSSLScriptGen")
     crypto_outs = [f for out_path, f in declared.items() if not _is_app_output(out_path)]
     app_outs = [f for out_path, f in declared.items() if _is_app_output(out_path)]
     return crypto_outs, app_outs
@@ -141,10 +132,10 @@ def _openssl_gen_impl(ctx):
         buildinf = ctx.actions.declare_file("crypto/buildinf.h")
         crypto_outs.append(_run_redirected(ctx, ctx.attr._mkbuildinf, buildinf, ["bazel", "bazel"], mnemonic = "OpenSSLBuildinf"))
         progs = ctx.actions.declare_file("apps/progs.h")
-        app_outs.append(_run_redirected(ctx, ctx.attr._progs_gen, progs, ["-H", "apps/openssl"], mnemonic = "OpenSSLProgs"))
+        app_outs.append(_run_redirected(ctx, ctx.attr._progs_gen, progs, ["-H", "apps/openssl"], env = _configdata_env(ctx), mnemonic = "OpenSSLProgs"))
     else:
         progs = ctx.actions.declare_file("apps/progs.c")
-        app_outs.append(_run_redirected(ctx, ctx.attr._progs_gen, progs, ["-C", "apps/openssl"], mnemonic = "OpenSSLProgs"))
+        app_outs.append(_run_redirected(ctx, ctx.attr._progs_gen, progs, ["-C", "apps/openssl"], env = _configdata_env(ctx), mnemonic = "OpenSSLProgs"))
 
     return [
         DefaultInfo(files = depset(crypto_outs)),
@@ -156,8 +147,7 @@ _openssl_gen = rule(
     doc = """Generates OpenSSL headers or sources at build time.
 
 All tools are exec-configured attributes (perl_binary targets), not toolchains,
-so actions pass toolchain = None for --incompatible_auto_exec_groups. They load
-//:configdata (target-configured; see its comment) from PERL5LIB.
+so actions pass toolchain = None for --incompatible_auto_exec_groups.
 
 In "hdrs" mode: renders the header templates and header-producing scripts,
 crypto/buildinf.h, and apps/progs.h. In "srcs" mode: the source templates and
@@ -166,6 +156,10 @@ scripts for the current configuration, and apps/progs.c.
 Outputs under apps/ (progs.*, and on 4.1+ apps/include/configuration.h) go
 into OutputGroupInfo("app"); everything else into DefaultInfo.""",
     attrs = {
+        "configdata_platform": attr.string(
+            mandatory = True,
+            doc = "Name of the configdata/<name>/configdata.pm stub for the target platform.",
+        ),
         "mode": attr.string(
             mandatory = True,
             values = ["hdrs", "srcs"],
@@ -181,10 +175,6 @@ into OutputGroupInfo("app"); everything else into DefaultInfo.""",
         "script_inputs": attr.label_list(
             allow_files = True,
             doc = "The generator scripts and every source file they read ($(SRCDIR)/ arguments, declared deps).",
-        ),
-        "_configdata": attr.label(
-            allow_files = True,
-            default = Label("//:configdata"),
         ),
         "_run_generator": attr.label(
             cfg = "exec",
