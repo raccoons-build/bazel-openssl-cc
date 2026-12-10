@@ -19,9 +19,12 @@ load("@rules_perl//perl:perl.bzl", "perl_binary")
 _EXEC_GROUP = "perlasm"
 
 # The generated PERLASM constants map each assembly output to the script that
-# writes it and the script's extra arguments. One perl_binary is declared per
-# output (a few scripts write two outputs, e.g. sha512-x86_64.pl also writes
-# sha256), so the constants feed the rule's attributes without reshaping.
+# writes it, the script's extra arguments, and the files upstream's build.info
+# declares the script reads (DEPEND[...]: the *-xlate.pl helpers, shared
+# fragments such as crypto/sha/asm/keccak1600-common.pl). One perl_binary is
+# declared per output (a few scripts write two outputs, e.g. sha512-x86_64.pl
+# also writes sha256), so the constants feed the rule's attributes without
+# reshaping.
 
 def openssl_perlasm_tool_name(out):
     """Name of the perl_binary that writes perlasm output `out` (e.g. "perlasm/crypto/aes/aesni-x86_64.s")."""
@@ -40,10 +43,11 @@ def openssl_perlasm_scripts(name, perlasm, data, **kwargs):
 
     Args:
         name: Name of the filegroup collecting the binaries.
-        perlasm: Union of the platforms' PERLASM constants: {output: {script, args}}.
+        perlasm: Union of the platforms' PERLASM constants: {output: {script, args, deps}}.
         data: Files the scripts read relative to their own location at run
             time, e.g. crypto/perlasm/*-xlate.pl and ecp_nistz256_table.c.
-            Included in every binary's runfiles.
+            Included in every binary's runfiles, on top of the entry's own
+            declared deps.
         **kwargs: Forwarded to each perl_binary and the filegroup (e.g. tags).
     """
     for out, entry in perlasm.items():
@@ -51,7 +55,7 @@ def openssl_perlasm_scripts(name, perlasm, data, **kwargs):
             name = openssl_perlasm_tool_name(out),
             srcs = [entry["script"]],
             main = entry["script"],
-            data = data,
+            data = data + [dep for dep in entry.get("deps", []) if dep not in data],
             **kwargs
         )
     native.filegroup(

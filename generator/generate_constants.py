@@ -139,7 +139,7 @@ class PlatformData(NamedTuple):
     libcrypto_srcs: list[str]
     libssl_srcs: list[str]
     openssl_app_srcs: list[str]
-    # perlasm: output -> {script, args}; see extract_srcs.pl.
+    # perlasm: output -> {script, args, deps}; see extract_srcs.pl.
     perlasm: dict[str, dict[str, Any]]
     libcrypto_defines: list[str]
     libssl_defines: list[str]
@@ -560,8 +560,8 @@ def generate_configdata_stubs(
     """Generate per-platform configdata stubs.
 
     Writes one configdata.pm per config_name into
-    output_dir/configdata/<config_name>/configdata.pm, so that perl_library
-    can set includes to find it as 'configdata'.
+    output_dir/configdata/<config_name>/configdata.pm, where the overlay's
+    configdata/configdata.pm loads it by config_name.
     """
     configdata_base = output_dir / "configdata"
     configdata_base.mkdir(parents=True, exist_ok=True)

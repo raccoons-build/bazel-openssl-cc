@@ -83,7 +83,7 @@ our %config = (
     openssl_api_defines     => @@API_DEFINES@@,
     openssl_feature_defines => @@FEATURE_DEFINES@@,
 
-    # OpenSSL 4.1+: listed by `openssl list`, via apps/include/configuration.h.in.
+    # OpenSSL 4.1+: listed by `openssl list`, via apps/include/app_conf.h.in.
     openssl_disabled_protocols  => @@DISABLED_PROTOCOLS@@,
     openssl_disabled_algorithms => @@DISABLED_ALGORITHMS@@,
     openssl_disabled_features   => @@DISABLED_FEATURES@@,

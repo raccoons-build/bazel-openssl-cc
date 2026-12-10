@@ -112,9 +112,14 @@ foreach my $raw_out (sort keys %{$unified_info{generate}}) {
 # Templates Configure renders itself at configure time, hardcoded in
 # configdata.pm.in rather than declared with GENERATE: include/openssl/
 # configuration.h (which does also carry a {skip} GENERATE entry) and, since
-# OpenSSL 4.1, apps/include/configuration.h. Both are ordinary dofile
-# templates for the overlay's purposes.
-foreach my $out (qw(include/openssl/configuration.h apps/include/configuration.h)) {
+# OpenSSL 4.1, apps/include/app_conf.h (called apps/include/configuration.h
+# before upstream 159cdbc6, which renamed it to avoid colliding with the
+# public header). All are ordinary dofile templates for the overlay's purposes.
+foreach my $out (qw(
+    include/openssl/configuration.h
+    apps/include/app_conf.h
+    apps/include/configuration.h
+)) {
     my $template = "$out.in";
     next unless -f $template;
     next if exists $unified_info{generate}->{$out};
@@ -182,16 +187,23 @@ foreach my $src (sort keys %openssl_app_srcs) {
     }
 }
 
-# perlasm: output -> script and the extra arguments upstream passes after the
-# perlasm scheme (e.g. the RISC-V extension variants). The scheme itself is
-# chosen by the overlay per configuration, so it is not recorded here.
+# perlasm: output -> script, the extra arguments upstream passes after the
+# perlasm scheme (e.g. the RISC-V extension variants), and the files the
+# script reads besides itself: its DEPEND entries in build.info, such as
+# crypto/perlasm/x86_64-xlate.pl or, since OpenSSL 4.2, the shared
+# crypto/sha/asm/keccak1600-common.pl. Only source files are recorded (the
+# overlay has no label for a generated dependency; none exist today). The
+# scheme itself is chosen by the overlay per configuration, so it is not
+# recorded here.
 my %perlasm_entries;
 
 foreach my $out (keys %perlasm) {
     my ($script, @args) = @{$perlasm{$out}};
+    my @deps = sort grep { -f $_ } map { normalize_path($_) } @{$unified_info{depends}->{$out} || []};
     $perlasm_entries{normalize_path($out)} = {
         script => normalize_path($script),
         args   => [ @args ],
+        deps   => \@deps,
     };
 }
 
@@ -284,7 +296,7 @@ my %output_data = (
     dofile_templates => \%dofile_templates,
     stdout_scripts => \%stdout_scripts,
     disablables_int => \@configdata::disablables_int,
-    # OpenSSL 4.1+: consumed by apps/include/configuration.h.in.
+    # OpenSSL 4.1+: consumed by apps/include/app_conf.h.in.
     config_openssl_disabled_protocols => ($config{openssl_disabled_protocols} // []),
     config_openssl_disabled_algorithms => ($config{openssl_disabled_algorithms} // []),
     config_openssl_disabled_features => ($config{openssl_disabled_features} // []),
