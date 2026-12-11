@@ -9,6 +9,7 @@ toolchain, because the scripts probe the *target* compiler ($CC) to decide
 which instruction-set paths to emit.
 """
 
+load("@bazel_skylib//lib:shell.bzl", "shell")
 load("@rules_cc//cc:action_names.bzl", "ACTION_NAMES")
 load("@rules_cc//cc:defs.bzl", "CcInfo", "cc_common")
 load("@rules_cc//cc:find_cc_toolchain.bzl", "CC_TOOLCHAIN_TYPE", "use_cc_toolchain")
@@ -71,28 +72,50 @@ def _openssl_perlasm_impl(ctx):
         ctx = ctx,
         cc_toolchain = cc_toolchain,
         requested_features = ctx.features,
-        unsupported_features = ctx.disabled_features,
+        # The probes compile no library, so there is no module map. Some
+        # toolchains (rules_cc's, apple_support's) expand %{module_name} and
+        # %{module_map_file} unconditionally for these features.
+        unsupported_features = ctx.disabled_features + [
+            "layering_check",
+            "module_maps",
+            "use_module_maps",
+        ],
     )
 
-    # The scripts run $CC (version, assembler version, predefined macros) to
-    # pick instruction-set paths. Hand them exactly the configured compiler,
-    # with the environment the toolchain declares for it, so the probe sees
-    # the target toolchain rather than whatever is on the host.
+    # The scripts run $CC (version, assembler version, predefined macros,
+    # symbol prefix) to pick instruction-set paths and symbol names. Upstream
+    # expects CC to be a target-specific driver (a CROSS_COMPILE-prefixed gcc);
+    # Bazel toolchains usually select the target with flags (--target,
+    # --sysroot), so CC carries the C compile flags of the build as well.
+    compile_variables = cc_common.create_compile_variables(
+        feature_configuration = feature_configuration,
+        cc_toolchain = cc_toolchain,
+        user_compile_flags = ctx.fragments.cpp.copts + ctx.fragments.cpp.conlyopts,
+    )
     env = dict(cc_common.get_environment_variables(
         feature_configuration = feature_configuration,
         action_name = ACTION_NAMES.c_compile,
-        variables = cc_common.empty_variables(),
+        variables = compile_variables,
     ))
     cc_path = cc_common.get_tool_for_action(
         feature_configuration = feature_configuration,
         action_name = ACTION_NAMES.c_compile,
     )
+    cc_args = cc_common.get_memory_inefficient_command_line(
+        feature_configuration = feature_configuration,
+        action_name = ACTION_NAMES.c_compile,
+        variables = compile_variables,
+    )
 
-    # Perl's backticks go through cmd.exe on Windows, which reads the "/" after
-    # a drive letter as a switch ("'C:' is not recognized ...").
-    if len(cc_path) > 1 and cc_path[1] == ":":
-        cc_path = '"' + cc_path.replace("/", "\\") + '"'
-    env["CC"] = cc_path
+    # Perl runs the probes through the execution platform's shell (_quiet_run
+    # is built for that platform). On Windows that is cmd.exe, which has no
+    # quoting the flags could rely on, so there CC is the compiler alone; a
+    # Windows host's compiler defaults to a Windows target, whose probe answers
+    # match. cmd.exe also reads a "/" in the command name as a switch.
+    if ctx.executable._quiet_run.extension == "exe":
+        env["CC"] = '"' + cc_path.replace("/", "\\") + '"'
+    else:
+        env["CC"] = " ".join([shell.quote(arg) for arg in [cc_path] + cc_args])
 
     outs_as_files = []
     for tool, out in ctx.attr.scripts.items():
