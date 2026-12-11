@@ -407,8 +407,9 @@ openssl_perlasm_scripts(
 openssl_perlasm(
     name = "perlasm_genfiles",
     # The perlasm scheme upstream's Configure passes for the matching target.
-    # On Windows, cl.exe and clang-cl assemble through ml64 (MASM syntax,
-    # MSVC-flavoured arm64), mingw and clang through gas.
+    # On Windows x64, cl.exe and clang-cl assemble through ml64 (MASM syntax),
+    # mingw and clang through gas. Windows arm64 needs no such split: win64 is
+    # gas syntax with COFF directives.
     assembly_flavor = select({
         "//configs:android_arm64": "linux64",
         "//configs:android_x86_64": "elf",
@@ -423,10 +424,7 @@ openssl_perlasm(
         "//configs:linux_riscv64": "linux64",
         "//configs:linux_s390x": "64",
         "//configs:linux_x86_64": "elf",
-        "//configs:windows_arm64_clang": "linux64",
-        "//configs:windows_arm64_clang_cl": "win64",
-        "//configs:windows_arm64_mingw": "linux64",
-        "//configs:windows_arm64_msvc": "win64",
+        "//configs:windows_arm64": "win64",
         "//configs:windows_x64_clang": "mingw64",
         "//configs:windows_x64_clang_cl": "masm",
         "//configs:windows_x64_mingw": "mingw64",
